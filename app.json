@@ -1,0 +1,56 @@
+{
+  "expo": {
+    "name": "HIZGRUP",
+    "slug": "hg_mobile_app",
+    "version": "1.0.17",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": false,
+    "updates": {
+      "url": "https://u.expo.dev/b114973a-2c7a-4adf-8e9a-1751bdddd83f",
+      "enabled": false
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.hizgrup.fsmapp",
+      "buildNumber": "19",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "remote-notification"
+        ],
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSMicrophoneUsageDescription": "Odoo Sistemine sesli görüşmeler yapabilmeniz için mikrofona erişim izni gereklidir.",
+        "NSCameraUsageDescription": "Barkod okutma ve profil fotoğrafı yükleme işlemleri için kameraya erişim izni gereklidir.",
+        "NSPhotoLibraryUsageDescription": "Uygulama içerisine belge ve fotoğraf yükleyebilmeniz için fotoğraf galerinize erişim izni gereklidir.",
+        "NSLocationWhenInUseUsageDescription": "Odoo Saha Servis (FSM) modülünün çalışabilmesi ve servis işlemlerinde konumunuzun belirlenebilmesi için konum izni gereklidir.",
+        "NSLocationAlwaysUsageDescription": "Arka planda konum takibi ve saha servis yönlendirmeleri için konum izni gereklidir."
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#714B67"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "b114973a-2c7a-4adf-8e9a-1751bdddd83f"
+      }
+    }
+  }
+}
