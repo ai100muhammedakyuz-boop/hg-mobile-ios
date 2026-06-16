@@ -16,6 +16,12 @@ workflows:
         script: |
           cd ios
           pod install
+      - name: Set up code signing
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "com.hizgrup.fsmapp" --type IOS_APP_STORE
+          keychain add-certificates
+          xcode-project use-profiles
       - name: Build IPA
         script: |
           WORKSPACE=$(find ios -name "*.xcworkspace" -maxdepth 1)
