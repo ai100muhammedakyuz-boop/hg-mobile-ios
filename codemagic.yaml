@@ -1,0 +1,26 @@
+workflows:
+  ios-expo-workflow:
+    name: Expo iOS Build
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      node: latest
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Install dependencies
+        script: npm install
+      - name: Expo prebuild (Generate iOS native files)
+        script: npx expo prebuild --platform ios
+      - name: Install CocoaPods
+        script: |
+          cd ios
+          pod install
+      - name: Build IPA
+        script: |
+          WORKSPACE=$(find ios -name "*.xcworkspace" -maxdepth 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          xcode-project build-ipa --workspace "$WORKSPACE" --scheme "$SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
