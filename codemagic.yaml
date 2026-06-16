@@ -22,6 +22,12 @@ workflows:
           app-store-connect fetch-signing-files "com.hizgrup.fsmapp" --type IOS_APP_STORE --create
           keychain add-certificates
           xcode-project use-profiles
+          
+          echo "Inspecting downloaded provisioning profiles for Push Notifications entitlement..."
+          for profile in ~/Library/MobileDevice/Provisioning\ Profiles/*.mobileprovision; do
+            echo "Checking profile: $profile"
+            security cms -D -i "$profile" | grep -A 2 'aps-environment' || echo "WARNING: No aps-environment found in this profile!"
+          done
       - name: Build IPA
         script: |
           WORKSPACE=$(find ios -name "*.xcworkspace" -maxdepth 1)
