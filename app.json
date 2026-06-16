@@ -23,6 +23,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.hizgrup.fsmapp",
       "buildNumber": "19",
+      "entitlements": {
+        "aps-environment": "production"
+      },
       "infoPlist": {
         "UIBackgroundModes": [
           "remote-notification"
