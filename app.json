@@ -2,7 +2,7 @@
   "expo": {
     "name": "HIZGRUP",
     "slug": "hg_mobile_app",
-    "version": "1.0.17",
+    "version": "1.0.18",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -22,7 +22,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.hizgrup.fsmapp",
-      "buildNumber": "19",
+      "buildNumber": "20",
       "entitlements": {
         "aps-environment": "production"
       },
@@ -32,6 +32,7 @@
         ],
         "ITSAppUsesNonExemptEncryption": false,
         "NSMicrophoneUsageDescription": "Odoo Sistemine sesli görüşmeler yapabilmeniz için mikrofona erişim izni gereklidir.",
+        "NSSpeechRecognitionUsageDescription": "Sesli komutlarınızı ve mesajlarınızı yazılı metne dönüştürebilmek için ses tanıma izni gereklidir.",
         "NSCameraUsageDescription": "Barkod okutma ve profil fotoğrafı yükleme işlemleri için kameraya erişim izni gereklidir.",
         "NSPhotoLibraryUsageDescription": "Uygulama içerisine belge ve fotoğraf yükleyebilmeniz için fotoğraf galerinize erişim izni gereklidir.",
         "NSLocationWhenInUseUsageDescription": "Odoo Saha Servis (FSM) modülünün çalışabilmesi ve servis işlemlerinde konumunuzun belirlenebilmesi için konum izni gereklidir.",
@@ -48,7 +49,8 @@
           "icon": "./assets/icon.png",
           "color": "#714B67"
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "extra": {
       "eas": {

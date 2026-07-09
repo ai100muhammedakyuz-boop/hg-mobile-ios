@@ -5,6 +5,9 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import * as Print from 'expo-print';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -68,6 +71,38 @@ export default function App() {
 
   const webviewRef = useRef(null);
 
+  const updateDeviceToken = async (token, sid) => {
+    if (!token || !sid) return;
+    try {
+      console.log('Sending iOS push token to Odoo:', token);
+      const response = await fetch('https://crm.hizgrup.com/web/dataset/call_kw', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Cookie': `session_id=${sid}`,
+          'X-Openerp-Session-Id': sid
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          params: {
+            model: 'res.users',
+            method: 'update_device_token',
+            args: [token],
+            kwargs: {}
+          }
+        })
+      });
+      const data = await response.json();
+      if (data.error) {
+        console.warn('Odoo device token update failed (response error):', data.error);
+      } else {
+        console.log('Odoo device token updated successfully:', data.result);
+      }
+    } catch (err) {
+      console.warn('Odoo device token update failed:', err);
+    }
+  };
+
   useEffect(() => {
     // Setup push notifications and get token
     registerForPushNotificationsAsync().then(token => {
@@ -94,6 +129,12 @@ export default function App() {
 
     checkLoginState();
   }, []);
+
+  useEffect(() => {
+    if (expoPushToken && sessionId) {
+      updateDeviceToken(expoPushToken, sessionId);
+    }
+  }, [expoPushToken, sessionId]);
 
   const handleLogin = async () => {
     if (!username || !password) {
@@ -238,6 +279,77 @@ export default function App() {
     true;
   \`;
 
+  const handleDownloadAndPrint = async (url) => {
+    try {
+      let filename = 'dokuman.pdf';
+      try {
+        const urlParts = url.split('/');
+        const lastPart = urlParts[urlParts.length - 1].split('?')[0];
+        if (lastPart && (lastPart.endsWith('.pdf') || lastPart.includes('.'))) {
+          filename = lastPart;
+        } else if (url.includes('/report/pdf/')) {
+          const idx = url.indexOf('/report/pdf/');
+          const reportParts = url.substring(idx + 12).split('/');
+          const reportName = reportParts[0];
+          filename = `${reportName || 'rapor'}.pdf`;
+        }
+      } catch (e) {
+        console.warn('Filename extraction failed, using default', e);
+      }
+
+      const fileUri = `${FileSystem.documentDirectory}${filename}`;
+      const headers = {};
+      if (sessionId) {
+        headers['Cookie'] = `session_id=${sessionId}`;
+      }
+
+      Alert.alert('İndiriliyor', 'Dosya indiriliyor, lütfen bekleyin...');
+
+      const downloadResult = await FileSystem.downloadAsync(url, fileUri, { headers });
+      
+      if (downloadResult.status !== 200) {
+        throw new Error(`İndirme başarısız oldu (Durum kodu: ${downloadResult.status})`);
+      }
+
+      Alert.alert(
+        'Dosya İndirildi',
+        'İndirilen dosyayı ne yapmak istersiniz?',
+        [
+          {
+            text: 'Yazdır',
+            onPress: async () => {
+              try {
+                if (downloadResult.uri.endsWith('.pdf')) {
+                  await Print.printAsync({ uri: downloadResult.uri });
+                } else {
+                  Alert.alert('Hata', 'Doğrudan yazdırma yalnızca PDF dosyaları için desteklenmektedir. Lütfen Paylaş seçeneğini kullanın.');
+                }
+              } catch (err) {
+                Alert.alert('Yazdırma Hatası', err.message || 'Yazdırılırken hata oluştu.');
+              }
+            }
+          },
+          {
+            text: 'Paylaş / Kaydet',
+            onPress: async () => {
+              if (await Sharing.isAvailableAsync()) {
+                await Sharing.shareAsync(downloadResult.uri);
+              } else {
+                Alert.alert('Hata', 'Paylaşım bu cihazda kullanılamıyor.');
+              }
+            }
+          },
+          {
+            text: 'İptal',
+            style: 'cancel'
+          }
+        ]
+      );
+    } catch (error) {
+      Alert.alert('Hata', error.message || 'Dosya indirilirken veya yazdırılırken bir hata oluştu.');
+    }
+  };
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
@@ -249,9 +361,24 @@ export default function App() {
         bounces={false}
         allowsInlineMediaPlayback={true}
         mediaPlaybackRequiresUserAction={false}
+        mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
         injectedJavaScriptBeforeContentLoaded={injectedJavaScript}
         sharedCookiesEnabled={true}
         onNavigationStateChange={handleNavigationStateChange}
+        onShouldStartLoadWithRequest={(request) => {
+          const isPdf = request.url.includes('/report/pdf/') || request.url.split('?')[0].endsWith('.pdf');
+          if (isPdf) {
+            handleDownloadAndPrint(request.url);
+            return false;
+          }
+          return true;
+        }}
+        onDownload={({ nativeEvent: { downloadUrl } }) => {
+          handleDownloadAndPrint(downloadUrl);
+        }}
+        onFileDownload={({ nativeEvent: { downloadUrl } }) => {
+          handleDownloadAndPrint(downloadUrl);
+        }}
         startInLoadingState={true}
         renderLoading={() => (
           <View style={[StyleSheet.absoluteFill, styles.centerAll, { backgroundColor: '#fff' }]}>
