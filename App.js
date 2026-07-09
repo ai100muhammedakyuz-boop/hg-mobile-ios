@@ -269,15 +269,15 @@ export default function App() {
   // WEBVIEW SCREEN (Logged In)
   // Pass the token as a URL param so Odoo can read it immediately
   const targetUri = expoPushToken 
-    ? \`https://crm.hizgrup.com/web?expoPushToken=\${encodeURIComponent(expoPushToken)}\`
+    ? `https://crm.hizgrup.com/web?expoPushToken=${encodeURIComponent(expoPushToken)}`
     : 'https://crm.hizgrup.com/web';
 
   // Inject session cookie to bypass login, and inject push token
-  const injectedJavaScript = \`
-    \${sessionId ? \`document.cookie = "session_id=\${sessionId}; path=/; max-age=31536000;";\` : ''}
-    window.expoPushToken = '\${expoPushToken}';
+  const injectedJavaScript = `
+    ${sessionId ? `document.cookie = "session_id=${sessionId}; path=/; max-age=31536000;";` : ''}
+    window.expoPushToken = '${expoPushToken}';
     true;
-  \`;
+  `;
 
   const handleDownloadAndPrint = async (url) => {
     try {
