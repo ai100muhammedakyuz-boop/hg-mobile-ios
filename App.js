@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { StyleSheet, SafeAreaView, StatusBar, Platform, View, Text, TextInput, TouchableOpacity, ActivityIndicator, Alert, KeyboardAvoidingView } from 'react-native';
+import { StyleSheet, SafeAreaView, StatusBar, Platform, View, Text, TextInput, TouchableOpacity, ActivityIndicator, Alert, KeyboardAvoidingView, AppState } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
@@ -71,6 +71,8 @@ export default function App() {
 
   const webviewRef = useRef(null);
 
+  const appState = useRef(AppState.currentState);
+
   const updateDeviceToken = async (token, sid) => {
     if (!token || !sid) return;
     try {
@@ -100,6 +102,33 @@ export default function App() {
       }
     } catch (err) {
       console.warn('Odoo device token update failed:', err);
+    }
+  };
+
+  const updateDeviceState = async (state, sid) => {
+    if (!sid) return;
+    try {
+      console.log('Sending iOS device state to Odoo:', state);
+      const response = await fetch('https://crm.hizgrup.com/web/dataset/call_kw', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Cookie': `session_id=${sid}`,
+          'X-Openerp-Session-Id': sid
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          params: {
+            model: 'res.users',
+            method: 'update_device_state',
+            args: [state],
+            kwargs: {}
+          }
+        })
+      });
+      await response.json();
+    } catch (err) {
+      console.warn('Odoo device state update failed:', err);
     }
   };
 
@@ -135,6 +164,35 @@ export default function App() {
       updateDeviceToken(expoPushToken, sessionId);
     }
   }, [expoPushToken, sessionId]);
+
+  useEffect(() => {
+    if (isLoggedIn && sessionId) {
+      // İlk açılışta veya giriş yapıldığında active durumunu bildir
+      updateDeviceState('active', sessionId);
+
+      // AppState Değişim Dinleyicisi
+      const handleAppStateChange = (nextAppState) => {
+        if (appState.current.match(/inactive|background/) && nextAppState === 'active') {
+          updateDeviceState('active', sessionId);
+        } else if (nextAppState === 'background') {
+          updateDeviceState('background', sessionId);
+        }
+        appState.current = nextAppState;
+      };
+
+      const appStateSubscription = AppState.addEventListener('change', handleAppStateChange);
+
+      // Heartbeat: Her 2 dakikada bir durumu yenile
+      const heartbeatInterval = setInterval(() => {
+        updateDeviceState(appState.current, sessionId);
+      }, 2 * 60 * 1000);
+
+      return () => {
+        appStateSubscription.remove();
+        clearInterval(heartbeatInterval);
+      };
+    }
+  }, [isLoggedIn, sessionId]);
 
   const handleLogin = async () => {
     if (!username || !password) {
