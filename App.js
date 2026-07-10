@@ -71,7 +71,7 @@ export default function App() {
 
   const webviewRef = useRef(null);
 
-  const appState = useRef(AppState.currentState);
+  const appState = useRef("active");
 
   const updateDeviceToken = async (token, sid) => {
     if (!token || !sid) return;
@@ -172,7 +172,8 @@ export default function App() {
 
       // AppState Değişim Dinleyicisi
       const handleAppStateChange = (nextAppState) => {
-        if (appState.current.match(/inactive|background/) && nextAppState === 'active') {
+        const prev = appState.current;
+        if (prev && typeof prev === 'string' && prev.match(/inactive|background/) && nextAppState === 'active') {
           updateDeviceState('active', sessionId);
         } else if (nextAppState === 'background') {
           updateDeviceState('background', sessionId);
@@ -184,7 +185,7 @@ export default function App() {
 
       // Heartbeat: Her 2 dakikada bir durumu yenile
       const heartbeatInterval = setInterval(() => {
-        updateDeviceState(appState.current, sessionId);
+        updateDeviceState(appState.current || 'active', sessionId);
       }, 2 * 60 * 1000);
 
       return () => {
