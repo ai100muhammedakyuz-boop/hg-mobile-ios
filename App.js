@@ -5,15 +5,21 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as FileSystem from 'expo-file-system';
+
+let FileSystem;
+try {
+  FileSystem = require('expo-file-system/legacy');
+} catch (e) {
+  FileSystem = require('expo-file-system');
+}
 import * as Sharing from 'expo-sharing';
-import * as Print from 'expo-print';
+import RNCallKeep from 'react-native-callkeep';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
     shouldPlaySound: true,
-    shouldSetBadge: false,
+    shouldSetBadge: true,
   }),
 });
 
@@ -42,25 +48,37 @@ async function registerForPushNotificationsAsync() {
     
     try {
         const projectId = Constants?.expoConfig?.extra?.eas?.projectId ?? Constants?.easConfig?.projectId;
-        if (!projectId) {
-          throw new Error('Project ID not found in app.json');
+        if (projectId) {
+          token = (await Notifications.getExpoPushTokenAsync({
+              projectId,
+          })).data;
         }
-        token = (await Notifications.getExpoPushTokenAsync({
-            projectId,
-        })).data;
-        console.log("Expo Push Token:", token);
     } catch (e) {
-        console.log("Token fetch error: ", e);
+        console.log("Expo Token fetch error: ", e);
     }
+
+    let apnsToken = null;
+    if (Platform.OS === 'ios') {
+      try {
+        const apnsObj = await Notifications.getDevicePushTokenAsync();
+        apnsToken = typeof apnsObj?.data === 'string' ? apnsObj.data : null;
+        console.log("Native iOS APNs Device Token:", apnsToken);
+      } catch (apnsErr) {
+        console.log("Native APNs Token fetch error: ", apnsErr);
+      }
+    }
+
+    return { token, apnsToken };
   } else {
     console.log('Must use physical device for Push Notifications');
   }
 
-  return token;
+  return { token: null, apnsToken: null };
 }
 
 export default function App() {
   const [expoPushToken, setExpoPushToken] = useState('');
+  const [apnsDeviceToken, setApnsDeviceToken] = useState('');
   const [isAppReady, setIsAppReady] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [sessionId, setSessionId] = useState(null);
@@ -70,13 +88,12 @@ export default function App() {
   const [loginLoading, setLoginLoading] = useState(false);
 
   const webviewRef = useRef(null);
-
   const appState = useRef("active");
 
-  const updateDeviceToken = async (token, sid) => {
+  const updateDeviceToken = async (token, apnsToken, sid) => {
     if (!token || !sid) return;
     try {
-      console.log('Sending iOS push token to Odoo:', token);
+      console.log('Sending iOS tokens to Odoo:', token, apnsToken);
       const response = await fetch('https://crm.hizgrup.com/web/dataset/call_kw', {
         method: 'POST',
         headers: {
@@ -89,7 +106,7 @@ export default function App() {
           params: {
             model: 'res.users',
             method: 'update_device_token',
-            args: [token],
+            args: [token, apnsToken],
             kwargs: {}
           }
         })
@@ -105,11 +122,13 @@ export default function App() {
     }
   };
 
+
+
   const updateDeviceState = async (state, sid) => {
-    if (!sid) return;
+    if (!sid || state !== 'active') return; // Only update when active to avoid iOS background SIGKILL
     try {
       console.log('Sending iOS device state to Odoo:', state);
-      const response = await fetch('https://crm.hizgrup.com/web/dataset/call_kw', {
+      await fetch('https://crm.hizgrup.com/web/dataset/call_kw', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -126,16 +145,70 @@ export default function App() {
           }
         })
       });
-      await response.json();
     } catch (err) {
       console.warn('Odoo device state update failed:', err);
     }
   };
 
+  const handleFileDownload = async (url, filenameHint) => {
+    try {
+      let cleanFilename = filenameHint || 'indirilen_dosya';
+      if (!cleanFilename.includes('.')) {
+        if (url.includes('.pdf')) cleanFilename += '.pdf';
+        else if (url.includes('.png')) cleanFilename += '.png';
+        else if (url.includes('.jpg') || url.includes('.jpeg')) cleanFilename += '.jpg';
+        else cleanFilename += '.pdf';
+      }
+
+      const localUri = `${FileSystem.documentDirectory}${Date.now()}_${cleanFilename}`;
+
+      const downloadRes = await FileSystem.downloadAsync(url, localUri, {
+        headers: sessionId ? { 'Cookie': `session_id=${sessionId}` } : {}
+      });
+
+      if (downloadRes.status === 200) {
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(downloadRes.uri);
+        } else {
+          Alert.alert('Başarılı', 'Dosya indirildi: ' + cleanFilename);
+        }
+      } else {
+        Alert.alert('İndirme Hatası', 'Dosya indirilemedi (Sunucu yanıtı: ' + downloadRes.status + ')');
+      }
+    } catch (error) {
+      console.error('File download error:', error);
+      Alert.alert('Hata', 'Dosya indirilirken bir sorun oluştu.');
+    }
+  };
+
+  const handleBase64Download = async (base64Data, filenameHint) => {
+    try {
+      let cleanFilename = filenameHint || 'trendyol_barkod.pdf';
+      if (!cleanFilename.includes('.')) cleanFilename += '.pdf';
+
+      const pureBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+      const localUri = `${FileSystem.documentDirectory}${Date.now()}_${cleanFilename}`;
+
+      await FileSystem.writeAsStringAsync(localUri, pureBase64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(localUri);
+      } else {
+        Alert.alert('Başarılı', 'Dosya kaydedildi: ' + cleanFilename);
+      }
+    } catch (error) {
+      console.error('Base64 download error:', error);
+      Alert.alert('Hata', 'Barkod dosyası kaydedilirken bir sorun oluştu.');
+    }
+  };
+
   useEffect(() => {
-    // Setup push notifications and get token
-    registerForPushNotificationsAsync().then(token => {
+    // Setup push notifications and get tokens
+    registerForPushNotificationsAsync().then(({ token, apnsToken }) => {
       if (token) setExpoPushToken(token);
+      if (apnsToken) setApnsDeviceToken(apnsToken);
     });
 
     // Check login state
@@ -161,36 +234,188 @@ export default function App() {
 
   useEffect(() => {
     if (expoPushToken && sessionId) {
-      updateDeviceToken(expoPushToken, sessionId);
+      updateDeviceToken(expoPushToken, apnsDeviceToken, sessionId);
     }
-  }, [expoPushToken, sessionId]);
+  }, [expoPushToken, apnsDeviceToken, sessionId]);
+
+  const pendingCallDataRef = useRef(null);
+
+  // Initialize Apple CallKit (RNCallKeep)
+  useEffect(() => {
+    const options = {
+      ios: {
+        appName: 'HIZGRUP',
+        supportsVideo: false,
+        maximumCallGroups: '1',
+        maximumCallsPerCallGroup: '1',
+      },
+      android: {
+        alertTitle: 'İzin Gereklidir',
+        alertDescription: 'Arama yapabilmeniz ve gelen çağrıları görebilmeniz için izin gereklidir.',
+        buttonPhoneAccount: 'AYARLAR',
+        buttonTitle: 'TAMAM',
+      }
+    };
+
+    try {
+      RNCallKeep.setup(options).then(() => {
+        RNCallKeep.setAvailable(true);
+      });
+    } catch (err) {
+      console.warn('CallKeep setup error:', err);
+    }
+
+    // Answer call action from native iOS CallKit screen
+    const onAnswerCallAction = ({ callUUID }) => {
+      console.log('Native CallKit Answer Pressed:', callUUID);
+      RNCallKeep.backToForeground();
+      if (webviewRef.current && pendingCallDataRef.current) {
+        const data = pendingCallDataRef.current;
+        webviewRef.current.injectJavaScript(`
+          (function() {
+            var attempts = 0;
+            function tryOpen() {
+              if (window.hg_voip_open_call_modal) {
+                window.hg_voip_open_call_modal(${JSON.stringify(data)});
+              } else if (attempts < 60) {
+                attempts++;
+                setTimeout(tryOpen, 50);
+              }
+            }
+            tryOpen();
+          })();
+          true;
+        `);
+      }
+    };
+
+    // End call action from native iOS CallKit screen
+    const onEndCallAction = ({ callUUID }) => {
+      console.log('Native CallKit End Pressed:', callUUID);
+      RNCallKeep.endCall(callUUID);
+      pendingCallDataRef.current = null;
+    };
+
+    RNCallKeep.addEventListener('answerCall', onAnswerCallAction);
+    RNCallKeep.addEventListener('endCall', onEndCallAction);
+
+    return () => {
+      try { RNCallKeep.removeEventListener('answerCall'); } catch (e) {}
+      try { RNCallKeep.removeEventListener('endCall'); } catch (e) {}
+    };
+  }, []);
+
+  const displayCallKitCall = (data) => {
+    try {
+      if (!data || data.type !== 'incoming_call') return;
+      
+      // If app is currently active (in foreground), open in-app modal directly without CallKit reload
+      if (appState.current === 'active') {
+        if (webviewRef.current) {
+          webviewRef.current.injectJavaScript(`
+            (function() {
+              var attempts = 0;
+              function tryOpen() {
+                if (window.hg_voip_open_call_modal) {
+                  window.hg_voip_open_call_modal(${JSON.stringify(data)});
+                } else if (attempts < 60) {
+                  attempts++;
+                  setTimeout(tryOpen, 50);
+                }
+              }
+              tryOpen();
+            })();
+            true;
+          `);
+        }
+        return;
+      }
+
+      // If app is in background or locked, display native CallKit UI
+      const callUUID = 'call_' + Date.now();
+      const callerName = data.caller_name || data.number || 'Gelen VoIP Çağrısı';
+      const handle = String(data.number || 'VoIP');
+      pendingCallDataRef.current = data;
+      RNCallKeep.displayIncomingCall(callUUID, handle, callerName, 'generic', false);
+    } catch (err) {
+      console.warn('Display CallKit incoming call error (safe catch):', err);
+    }
+  };
+
+  useEffect(() => {
+    // Trigger CallKit/In-app modal on notification arrival
+    const notificationSubscription = Notifications.addNotificationReceivedListener(notification => {
+      try {
+        const data = notification?.request?.content?.data;
+        if (data && data.type === 'incoming_call') {
+          displayCallKitCall(data);
+        }
+      } catch (e) {
+        console.warn('Notification listener error:', e);
+      }
+    });
+
+    // Listen for notification responses (user tapping a push notification)
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener(response => {
+      try {
+        const data = response?.notification?.request?.content?.data;
+        if (data && data.type === 'incoming_call') {
+          console.log('Incoming VoIP call push notification tapped:', data);
+          displayCallKitCall(data);
+        }
+      } catch (e) {
+        console.warn('Notification response listener error:', e);
+      }
+    });
+
+    return () => {
+      try {
+        if (notificationSubscription && typeof notificationSubscription.remove === 'function') {
+          notificationSubscription.remove();
+        } else if (Notifications.removeNotificationSubscription) {
+          Notifications.removeNotificationSubscription(notificationSubscription);
+        }
+      } catch (e) {}
+      try {
+        if (responseSubscription && typeof responseSubscription.remove === 'function') {
+          responseSubscription.remove();
+        } else if (Notifications.removeNotificationSubscription) {
+          Notifications.removeNotificationSubscription(responseSubscription);
+        }
+      } catch (e) {}
+    };
+  }, []);
 
   useEffect(() => {
     if (isLoggedIn && sessionId) {
-      // İlk açılışta veya giriş yapıldığında active durumunu bildir
+      // Send active state on launch/login
       updateDeviceState('active', sessionId);
 
-      // AppState Değişim Dinleyicisi
-      const handleAppStateChange = (nextAppState) => {
-        const prev = appState.current;
-        if (prev && typeof prev === 'string' && prev.match(/inactive|background/) && nextAppState === 'active') {
+      // Heartbeat every 60 seconds while active
+      const heartbeatInterval = setInterval(() => {
+        if (appState.current === 'active') {
           updateDeviceState('active', sessionId);
-        } else if (nextAppState === 'background') {
-          updateDeviceState('background', sessionId);
+        }
+      }, 60000);
+
+      const handleAppStateChange = (nextAppState) => {
+        if (nextAppState === 'active') {
+          updateDeviceState('active', sessionId);
         }
         appState.current = nextAppState;
       };
 
       const appStateSubscription = AppState.addEventListener('change', handleAppStateChange);
 
-      // Heartbeat: Her 2 dakikada bir durumu yenile
-      const heartbeatInterval = setInterval(() => {
-        updateDeviceState(appState.current || 'active', sessionId);
-      }, 2 * 60 * 1000);
-
       return () => {
-        appStateSubscription.remove();
         clearInterval(heartbeatInterval);
+        try {
+          if (appStateSubscription && typeof appStateSubscription.remove === 'function') {
+            appStateSubscription.remove();
+          } else if (AppState.removeEventListener) {
+            AppState.removeEventListener('change', handleAppStateChange);
+          }
+        } catch (e) {}
       };
     }
   }, [isLoggedIn, sessionId]);
@@ -243,7 +468,7 @@ export default function App() {
   };
 
   const handleNavigationStateChange = async (navState) => {
-    // If Odoo redirects to the login page, it means the session expired or user logged out
+    // If Odoo redirects to the login page, session expired or user logged out
     if (navState.url && navState.url.includes('/web/login')) {
       await AsyncStorage.removeItem('is_logged_in');
       await AsyncStorage.removeItem('odoo_session_id');
@@ -251,6 +476,23 @@ export default function App() {
       setSessionId(null);
       setUsername('');
       setPassword('');
+    }
+  };
+
+  const handleWebViewMessage = (event) => {
+    try {
+      const data = JSON.parse(event.nativeEvent.data);
+      if (data.type === 'FILE_DOWNLOAD' && data.url) {
+        if (data.url.startsWith('blob:')) {
+          // Handled via BASE64_DOWNLOAD
+        } else {
+          handleFileDownload(data.url, data.filename);
+        }
+      } else if (data.type === 'BASE64_DOWNLOAD' && data.base64Data) {
+        handleBase64Download(data.base64Data, data.filename);
+      }
+    } catch (err) {
+      // Non-JSON message, ignore
     }
   };
 
@@ -326,88 +568,103 @@ export default function App() {
   }
 
   // WEBVIEW SCREEN (Logged In)
-  // Pass the token as a URL param so Odoo can read it immediately
   const targetUri = expoPushToken 
     ? `https://crm.hizgrup.com/web?expoPushToken=${encodeURIComponent(expoPushToken)}`
     : 'https://crm.hizgrup.com/web';
 
-  // Inject session cookie to bypass login, and inject push token
   const injectedJavaScript = `
     ${sessionId ? `document.cookie = "session_id=${sessionId}; path=/; max-age=31536000;";` : ''}
     window.expoPushToken = '${expoPushToken}';
+    window.apnsDeviceToken = '${apnsDeviceToken}';
+
+    // Automatic device token & active status synchronization inside WebView WebKit session
+    (function() {
+      function syncDevice() {
+        var token = '${expoPushToken}';
+        var apnsToken = '${apnsDeviceToken}';
+        if (token) {
+          fetch('/web/dataset/call_kw', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              params: { model: 'res.users', method: 'update_device_token', args: [token, apnsToken], kwargs: {} }
+            })
+          }).catch(function(e) {});
+        }
+        fetch('/web/dataset/call_kw', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            params: { model: 'res.users', method: 'update_device_state', args: ['active'], kwargs: {} }
+          })
+        }).catch(function(e) {});
+      }
+
+      setTimeout(syncDevice, 1500);
+      setInterval(syncDevice, 60000);
+    })();
+
+    // Blob and File download listener for Trendyol barcodes & Odoo attachments
+    (function() {
+      function processBlobUrl(blobUrl, filename) {
+        fetch(blobUrl)
+          .then(function(res) { return res.blob(); })
+          .then(function(blob) {
+            var reader = new FileReader();
+            reader.onloadend = function() {
+              if (reader.result) {
+                window.ReactNativeWebView.postMessage(JSON.stringify({
+                  type: 'BASE64_DOWNLOAD',
+                  base64Data: reader.result,
+                  filename: filename || 'trendyol_barkod.pdf'
+                }));
+              }
+            };
+            reader.readAsDataURL(blob);
+          })
+          .catch(function(err) {
+            console.error('Blob conversion error:', err);
+          });
+      }
+
+      // Intercept window.open for blob URLs
+      var origOpen = window.open;
+      window.open = function(url, target, features) {
+        if (url && typeof url === 'string' && url.startsWith('blob:')) {
+          processBlobUrl(url, 'trendyol_barkod.pdf');
+          return null;
+        }
+        return origOpen.apply(this, arguments);
+      };
+
+      document.addEventListener('click', function(e) {
+        var target = e.target;
+        while (target && target.tagName !== 'A') {
+          target = target.parentElement;
+        }
+        if (target && target.href) {
+          var href = target.href;
+          var filename = target.getAttribute('download') || 'trendyol_barkod.pdf';
+
+          if (href.startsWith('blob:')) {
+            e.preventDefault();
+            e.stopPropagation();
+            processBlobUrl(href, filename);
+          } else if (target.hasAttribute('download') || href.includes('/web/content') || href.includes('download=true') || href.endsWith('.pdf') || href.endsWith('.png') || href.endsWith('.jpg')) {
+            window.ReactNativeWebView.postMessage(JSON.stringify({
+              type: 'FILE_DOWNLOAD',
+              url: href,
+              filename: filename
+            }));
+          }
+        }
+      }, true);
+    })();
+
     true;
   `;
-
-  const handleDownloadAndPrint = async (url) => {
-    try {
-      let filename = 'dokuman.pdf';
-      try {
-        const urlParts = url.split('/');
-        const lastPart = urlParts[urlParts.length - 1].split('?')[0];
-        if (lastPart && (lastPart.endsWith('.pdf') || lastPart.includes('.'))) {
-          filename = lastPart;
-        } else if (url.includes('/report/pdf/')) {
-          const idx = url.indexOf('/report/pdf/');
-          const reportParts = url.substring(idx + 12).split('/');
-          const reportName = reportParts[0];
-          filename = `${reportName || 'rapor'}.pdf`;
-        }
-      } catch (e) {
-        console.warn('Filename extraction failed, using default', e);
-      }
-
-      const fileUri = `${FileSystem.documentDirectory}${filename}`;
-      const headers = {};
-      if (sessionId) {
-        headers['Cookie'] = `session_id=${sessionId}`;
-      }
-
-      Alert.alert('İndiriliyor', 'Dosya indiriliyor, lütfen bekleyin...');
-
-      const downloadResult = await FileSystem.downloadAsync(url, fileUri, { headers });
-      
-      if (downloadResult.status !== 200) {
-        throw new Error(`İndirme başarısız oldu (Durum kodu: ${downloadResult.status})`);
-      }
-
-      Alert.alert(
-        'Dosya İndirildi',
-        'İndirilen dosyayı ne yapmak istersiniz?',
-        [
-          {
-            text: 'Yazdır',
-            onPress: async () => {
-              try {
-                if (downloadResult.uri.endsWith('.pdf')) {
-                  await Print.printAsync({ uri: downloadResult.uri });
-                } else {
-                  Alert.alert('Hata', 'Doğrudan yazdırma yalnızca PDF dosyaları için desteklenmektedir. Lütfen Paylaş seçeneğini kullanın.');
-                }
-              } catch (err) {
-                Alert.alert('Yazdırma Hatası', err.message || 'Yazdırılırken hata oluştu.');
-              }
-            }
-          },
-          {
-            text: 'Paylaş / Kaydet',
-            onPress: async () => {
-              if (await Sharing.isAvailableAsync()) {
-                await Sharing.shareAsync(downloadResult.uri);
-              } else {
-                Alert.alert('Hata', 'Paylaşım bu cihazda kullanılamıyor.');
-              }
-            }
-          },
-          {
-            text: 'İptal',
-            style: 'cancel'
-          }
-        ]
-      );
-    } catch (error) {
-      Alert.alert('Hata', error.message || 'Dosya indirilirken veya yazdırılırken bir hata oluştu.');
-    }
-  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -420,23 +677,14 @@ export default function App() {
         bounces={false}
         allowsInlineMediaPlayback={true}
         mediaPlaybackRequiresUserAction={false}
-        mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
         injectedJavaScriptBeforeContentLoaded={injectedJavaScript}
         sharedCookiesEnabled={true}
         onNavigationStateChange={handleNavigationStateChange}
-        onShouldStartLoadWithRequest={(request) => {
-          const isPdf = request.url.includes('/report/pdf/') || request.url.split('?')[0].endsWith('.pdf');
-          if (isPdf) {
-            handleDownloadAndPrint(request.url);
-            return false;
-          }
-          return true;
-        }}
-        onDownload={({ nativeEvent: { downloadUrl } }) => {
-          handleDownloadAndPrint(downloadUrl);
-        }}
+        onMessage={handleWebViewMessage}
         onFileDownload={({ nativeEvent: { downloadUrl } }) => {
-          handleDownloadAndPrint(downloadUrl);
+          if (downloadUrl) {
+            handleFileDownload(downloadUrl, 'trendyol_barkod.pdf');
+          }
         }}
         startInLoadingState={true}
         renderLoading={() => (
@@ -461,14 +709,13 @@ const styles = StyleSheet.create({
   webview: {
     flex: 1,
   },
-  // Login Screen Styles
   loginContainer: {
     flex: 1,
     backgroundColor: '#fff',
   },
   headerDecoration: {
     height: '33%',
-    backgroundColor: '#714B67', // odoo primary color
+    backgroundColor: '#714B67',
     borderBottomLeftRadius: 40,
     borderBottomRightRadius: 40,
     alignItems: 'center',

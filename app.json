@@ -2,14 +2,14 @@
   "expo": {
     "name": "HIZGRUP",
     "slug": "hg_mobile_app",
-    "version": "1.0.20",
+    "version": "1.0.22",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": false,
     "updates": {
       "url": "https://u.expo.dev/b114973a-2c7a-4adf-8e9a-1751bdddd83f",
-      "enabled": false
+      "enabled": true
     },
     "runtimeVersion": {
       "policy": "appVersion"
@@ -22,13 +22,15 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.hizgrup.fsmapp",
-      "buildNumber": "22",
+      "buildNumber": "26",
       "entitlements": {
         "aps-environment": "production"
       },
       "infoPlist": {
         "UIBackgroundModes": [
-          "remote-notification"
+          "remote-notification",
+          "voip",
+          "audio"
         ],
         "ITSAppUsesNonExemptEncryption": false,
         "NSMicrophoneUsageDescription": "Odoo Sistemine sesli görüşmeler yapabilmeniz için mikrofona erişim izni gereklidir.",
@@ -50,12 +52,23 @@
           "color": "#714B67"
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "@config-plugins/react-native-callkeep",
+        {
+          "ios": {
+            "appName": "HIZGRUP"
+          }
+        }
+      ]
     ],
     "extra": {
       "eas": {
         "projectId": "b114973a-2c7a-4adf-8e9a-1751bdddd83f"
       }
+    },
+    "android": {
+      "package": "com.hizgrup.fsmapp"
     }
   }
 }
