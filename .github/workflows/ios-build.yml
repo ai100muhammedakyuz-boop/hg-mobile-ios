@@ -13,18 +13,10 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Select Xcode 16
-        run: |
-          sudo xcode-select -s /Applications/Xcode_16.1.app/Contents/Developer || sudo xcode-select -s /Applications/Xcode_16.0.app/Contents/Developer || sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer || true
-          xcodebuild -version
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
-
-      - name: Install EAS CLI
-        run: npm install -g eas-cli
 
       - name: Install Project Dependencies
         run: npm install
@@ -37,12 +29,28 @@ jobs:
           cd ios
           pod install --repo-update
 
-      - name: Build iOS App Locally on GitHub macOS Runner
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      - name: Build iOS App with Native Xcode Toolchain
         run: |
           mkdir -p build-output
-          eas build --platform ios --local --non-interactive --output build-output/app.ipa
+          cd ios
+          SCHEME_NAME=$(xcodebuild -list -workspace HIZGRUP.xcworkspace | grep -A 10 "Schemes:" | tail -n +2 | head -n 1 | xargs)
+          if [ -z "$SCHEME_NAME" ]; then SCHEME_NAME="HIZGRUP"; fi
+          echo "Building scheme: $SCHEME_NAME"
+
+          xcodebuild -workspace HIZGRUP.xcworkspace \
+                     -scheme "$SCHEME_NAME" \
+                     -configuration Release \
+                     -sdk iphoneos \
+                     -archivePath ../build-output/HIZGRUP.xcarchive \
+                     CODE_SIGN_IDENTITY="" \
+                     CODE_SIGNING_REQUIRED=NO \
+                     CODE_SIGNING_ALLOWED=NO \
+                     archive
+
+          cd ../build-output
+          mkdir -p Payload
+          cp -r HIZGRUP.xcarchive/Products/Applications/*.app Payload/
+          zip -r app.ipa Payload
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
